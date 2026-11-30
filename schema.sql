@@ -84,6 +84,7 @@ CREATE TABLE `WeightEntry` (
   `entry_date` date DEFAULT NULL,
   `weight_lb` decimal(6,2) DEFAULT NULL,
   PRIMARY KEY (`weight_entry_id`),
+  UNIQUE KEY `unique_user_entry_date` (`user_id`, `entry_date`),
   KEY `user_id` (`user_id`),
   CONSTRAINT `weightentry_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `User` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
