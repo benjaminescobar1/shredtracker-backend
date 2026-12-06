@@ -1,7 +1,7 @@
 
 require('dotenv').config();
-const session = require('express-session');
 
+const session = require('express-session');
 const express = require('express');
 const cors = require('cors');
 
@@ -14,16 +14,17 @@ const userRoutes = require('./routes/userRoutes');
 const sessionRoutes = require('./routes/sessionRoutes');
 const workoutRoutes = require('./routes/workoutRoutes');
 const weightRoutes = require('./routes/weightRoutes');
+const dashboardRoutes = require('./routes/dashboardRoutes');
 
-// Allow the server to receive JSON data
+// Middleware
 app.use(express.json());
 
-// Allow frontend requests and session cookies
 app.use(cors({
   origin: process.env.FRONTEND_URL || 'http://localhost:5173',
   credentials: true
 }));
 
+// Session configuration
 app.use(session({
   name: 'shredtracker.sid',
   secret: process.env.SESSION_SECRET,
@@ -37,19 +38,20 @@ app.use(session({
   }
 }));
 
-// Register API routes
+// API routes
 app.use('/api/exercises', exerciseRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/session', sessionRoutes);
 app.use('/api/workouts', workoutRoutes);
 app.use('/api/weights', weightRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
-// Test route
+// Root endpoint
 app.get('/', (req, res) => {
-    res.send('ShredTracker API is running!');
+  res.send('ShredTracker API is running!');
 });
 
-// Start the server
+// Start server
 app.listen(PORT, () => {
-    console.log(`ShredTracker server running on port ${PORT}`);
+  console.log(`ShredTracker server running on port ${PORT}`);
 });
