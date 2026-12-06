@@ -1,3 +1,4 @@
+
 const db = require('../db');
 
 const {
@@ -8,8 +9,18 @@ const {
 // Round calculated values to two decimal places
 const roundValue = (value) => Number(value.toFixed(2));
 
-// Calculate the latest bench press performance
-const getBenchPressSummary = async (userId) => {
+// Retrieve overall or individual exercise performance
+const getExerciseSummary = async (userId, exerciseId) => {
+  const allExercises = exerciseId === 0;
+
+  const exerciseFilter = allExercises
+    ? ''
+    : 'AND ws.exercise_id = ?';
+
+  const params = allExercises
+    ? [userId]
+    : [userId, exerciseId];
+
   const [rows] = await db.query(
     `SELECT
        w.workout_id,
@@ -17,22 +28,22 @@ const getBenchPressSummary = async (userId) => {
        SUM(ws.weight_lb * ws.repetitions) AS volume_lb
      FROM Workout w
      JOIN WorkoutSet ws ON w.workout_id = ws.workout_id
-     JOIN Exercise e ON ws.exercise_id = e.exercise_id
      WHERE w.user_id = ?
-       AND e.name = 'Bench Press'
+       ${exerciseFilter}
      GROUP BY w.workout_id, w.workout_date
-     ORDER BY w.workout_date DESC, w.workout_id DESC
-     LIMIT 2`,
-    [userId]
+     ORDER BY w.workout_date ASC, w.workout_id ASC`,
+    params
   );
 
-  // No bench press workouts recorded
   if (rows.length === 0) {
     return null;
   }
 
-  const latest = rows[0];
-  const previous = rows[1] || null;
+  const latest = rows[rows.length - 1];
+
+  const previous = rows.length > 1
+    ? rows[rows.length - 2]
+    : null;
 
   const currentVolume = Number(latest.volume_lb);
 
@@ -48,7 +59,32 @@ const getBenchPressSummary = async (userId) => {
     ? roundValue((volumeChange / previousVolume) * 100)
     : null;
 
+  // Find the highest recorded load and exercise name
+  const [highestRows] = await db.query(
+    `SELECT
+       ws.weight_lb,
+       e.name AS exercise_name
+     FROM WorkoutSet ws
+     JOIN Workout w ON ws.workout_id = w.workout_id
+     JOIN Exercise e ON ws.exercise_id = e.exercise_id
+     WHERE w.user_id = ?
+       ${exerciseFilter}
+     ORDER BY ws.weight_lb DESC, ws.set_id ASC
+     LIMIT 1`,
+    params
+  );
+
+  const highestRecord = highestRows[0];
+
+  // Prepare chronological volume history
+  const volumeHistory = rows.map((row) => ({
+    workout_id: row.workout_id,
+    workout_date: row.workout_date,
+    volume_lb: Number(row.volume_lb)
+  }));
+
   return {
+    exercise_id: exerciseId,
     workout_id: latest.workout_id,
     workout_date: latest.workout_date,
     current_volume_lb: currentVolume,
@@ -56,7 +92,12 @@ const getBenchPressSummary = async (userId) => {
     previous_workout_date: previous?.workout_date || null,
     previous_volume_lb: previousVolume,
     volume_change_lb: volumeChange,
-    percentage_change: percentageChange
+    percentage_change: percentageChange,
+    highest_load_lb: highestRecord
+      ? Number(highestRecord.weight_lb)
+      : null,
+    highest_load_exercise: highestRecord?.exercise_name || null,
+    volume_history: volumeHistory
   };
 };
 
@@ -87,15 +128,14 @@ const getWeightSummary = (entries) => {
 };
 
 // Retrieve the complete dashboard summary
-const getDashboardSummary = async (userId) => {
-  const [benchPress, weightEntries, goalProgress] =
+const getDashboardSummary = async (userId, exerciseId = 0) => {
+  const [exerciseSummary, weightEntries, goalProgress] =
     await Promise.all([
-      getBenchPressSummary(userId),
+      getExerciseSummary(userId, exerciseId),
       getWeightEntries(userId),
       getWeightProgress(userId)
     ]);
 
-  // Arrange readings from oldest to newest for the chart
   const orderedEntries = [...weightEntries]
     .sort(
       (a, b) =>
@@ -108,7 +148,8 @@ const getDashboardSummary = async (userId) => {
     }));
 
   return {
-    bench_press: benchPress,
+    selected_exercise_id: exerciseId,
+    exercise_summary: exerciseSummary,
     weight_summary: getWeightSummary(orderedEntries),
     weight_readings: orderedEntries,
     goal_progress: goalProgress
