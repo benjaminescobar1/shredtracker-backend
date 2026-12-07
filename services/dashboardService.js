@@ -1,4 +1,3 @@
-
 const db = require('../db');
 
 const {
@@ -101,8 +100,24 @@ const getExerciseSummary = async (userId, exerciseId) => {
   };
 };
 
-// Calculate weight change from earliest to latest reading
-const getWeightSummary = (entries) => {
+// Calculate weight change using the saved goal when available
+const getWeightSummary = (entries, goalProgress) => {
+  if (goalProgress) {
+    return {
+      earliest_date: goalProgress.start_date,
+      latest_date: goalProgress.latest_entry_date
+        || goalProgress.start_date,
+      starting_weight_lb: goalProgress.start_weight_lb,
+      current_weight_lb: goalProgress.current_weight_lb,
+      weight_change_lb: roundValue(
+        goalProgress.current_weight_lb -
+        goalProgress.start_weight_lb
+      ),
+      weight_lost_lb: goalProgress.weight_lost_lb
+    };
+  }
+
+  // Without a goal, use the earliest and latest readings
   if (entries.length === 0) {
     return null;
   }
@@ -150,7 +165,10 @@ const getDashboardSummary = async (userId, exerciseId = 0) => {
   return {
     selected_exercise_id: exerciseId,
     exercise_summary: exerciseSummary,
-    weight_summary: getWeightSummary(orderedEntries),
+    weight_summary: getWeightSummary(
+      orderedEntries,
+      goalProgress
+    ),
     weight_readings: orderedEntries,
     goal_progress: goalProgress
   };

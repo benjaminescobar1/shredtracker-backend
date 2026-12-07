@@ -1,4 +1,3 @@
-
 const {
     getWeightEntries,
     getWeightEntryById,
@@ -210,6 +209,13 @@ const editWeightEntry = async (req, res) => {
         });
 
     } catch (error) {
+        // Prevent direct modification of the starting weight
+        if (error.code === 'STARTING_WEIGHT_PROTECTED') {
+            return res.status(409).json({
+                error: error.message
+            });
+        }
+
         if (error.code === 'ER_DUP_ENTRY') {
             return res.status(409).json({
                 error: 'A weight entry already exists for this date'
@@ -251,6 +257,13 @@ const removeWeightEntry = async (req, res) => {
         });
 
     } catch (error) {
+        // Prevent deletion of the starting weight
+        if (error.code === 'STARTING_WEIGHT_PROTECTED') {
+            return res.status(409).json({
+                error: error.message
+            });
+        }
+
         console.error('Delete weight entry error:', error);
 
         return res.status(500).json({

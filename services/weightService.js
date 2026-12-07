@@ -1,5 +1,15 @@
-
 const db = require('../db');
+
+// Create an error for restricted starting weight operations
+const startingWeightError = () => {
+    const error = new Error(
+        'Starting weight can only be modified through the Weight-Loss Goal.'
+    );
+
+    error.code = 'STARTING_WEIGHT_PROTECTED';
+
+    return error;
+};
 
 // Get all weight readings for a user
 const getWeightEntries = async (userId) => {
@@ -36,29 +46,66 @@ const createWeightEntry = async (userId, entryDate, weightLb) => {
     return getWeightEntryById(userId, result.insertId);
 };
 
-// Update a weight reading
+// Update a weight reading while protecting the starting weight
 const updateWeightEntry = async (
     userId, entryId, entryDate, weightLb
 ) => {
-    await db.query(
-        `UPDATE WeightEntry
-         SET entry_date = ?, weight_lb = ?
-         WHERE user_id = ? AND weight_entry_id = ?`,
-        [entryDate, weightLb, userId, entryId]
+    const [result] = await db.query(
+        `UPDATE WeightEntry AS we
+         LEFT JOIN WeightGoal AS wg
+         ON we.user_id = wg.user_id
+         SET we.entry_date = ?, we.weight_lb = ?
+         WHERE we.user_id = ?
+         AND we.weight_entry_id = ?
+         AND (
+             wg.goal_id IS NULL
+             OR (
+                 we.entry_date <> wg.start_date
+                 AND ? <> wg.start_date
+             )
+         )`,
+        [entryDate, weightLb, userId, entryId, entryDate]
     );
 
-    return getWeightEntryById(userId, entryId);
+    const entry = await getWeightEntryById(userId, entryId);
+
+    if (!entry) {
+        return null;
+    }
+
+    if (result.affectedRows === 0) {
+        throw startingWeightError();
+    }
+
+    return entry;
 };
 
-// Delete a weight reading
+// Delete a weight reading while protecting the starting weight
 const deleteWeightEntry = async (userId, entryId) => {
     const [result] = await db.query(
-        `DELETE FROM WeightEntry
-         WHERE user_id = ? AND weight_entry_id = ?`,
+        `DELETE we FROM WeightEntry AS we
+         LEFT JOIN WeightGoal AS wg
+         ON we.user_id = wg.user_id
+         WHERE we.user_id = ?
+         AND we.weight_entry_id = ?
+         AND (
+             wg.goal_id IS NULL
+             OR we.entry_date <> wg.start_date
+         )`,
         [userId, entryId]
     );
 
-    return result.affectedRows > 0;
+    if (result.affectedRows === 0) {
+        const entry = await getWeightEntryById(userId, entryId);
+
+        if (entry) {
+            throw startingWeightError();
+        }
+
+        return false;
+    }
+
+    return true;
 };
 
 // Get the user's weight-loss goal
@@ -72,28 +119,60 @@ const getWeightGoal = async (userId) => {
     return rows[0] || null;
 };
 
-// Create or update the user's weight-loss goal
+// Save the weight-loss goal and synchronize
+// the starting weight with the weight history
 const saveWeightGoal = async (
     userId, startDate, startWeightLb, targetWeightLb
 ) => {
-    await db.query(
-        `INSERT INTO WeightGoal
-         (user_id, start_date, start_weight_lb, target_weight_lb)
-         VALUES (?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-         start_date = ?,
-         start_weight_lb = ?,
-         target_weight_lb = ?`,
-        [
-            userId,
-            startDate,
-            startWeightLb,
-            targetWeightLb,
-            startDate,
-            startWeightLb,
-            targetWeightLb
-        ]
-    );
+    const connection = await db.getConnection();
+
+    try {
+        await connection.beginTransaction();
+
+        // Create or update the weight-loss goal
+        await connection.query(
+            `INSERT INTO WeightGoal
+             (user_id, start_date, start_weight_lb, target_weight_lb)
+             VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+             start_date = ?,
+             start_weight_lb = ?,
+             target_weight_lb = ?`,
+            [
+                userId,
+                startDate,
+                startWeightLb,
+                targetWeightLb,
+                startDate,
+                startWeightLb,
+                targetWeightLb
+            ]
+        );
+
+        // Create or update the starting weight reading
+        await connection.query(
+            `INSERT INTO WeightEntry
+             (user_id, entry_date, weight_lb)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+             weight_lb = ?`,
+            [
+                userId,
+                startDate,
+                startWeightLb,
+                startWeightLb
+            ]
+        );
+
+        await connection.commit();
+
+    } catch (error) {
+        await connection.rollback();
+        throw error;
+
+    } finally {
+        connection.release();
+    }
 
     return getWeightGoal(userId);
 };
@@ -107,7 +186,6 @@ const roundValue = (value) => {
 const getWeightProgress = async (userId) => {
     const goal = await getWeightGoal(userId);
 
-    // No weight-loss goal exists
     if (!goal) {
         return null;
     }
@@ -140,6 +218,7 @@ const getWeightProgress = async (userId) => {
         currentWeight - targetWeight
     );
 
+    // Keep goal completion between 0% and 100%
     const progressPercentage = totalGoal > 0
         ? Math.min(
             100,
