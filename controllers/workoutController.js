@@ -19,20 +19,28 @@ const validateWorkout = (body) => {
   const { workout_date, notes, sets } = body;
 
   // Require a real calendar date in YYYY-MM-DD format
-  if (typeof workout_date !== 'string' ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(workout_date)) {
+  if (
+    typeof workout_date !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(workout_date)
+  ) {
     return 'Workout date must use YYYY-MM-DD';
   }
 
   const date = new Date(`${workout_date}T00:00:00Z`);
 
-  if (Number.isNaN(date.getTime()) ||
-      date.toISOString().slice(0, 10) !== workout_date) {
+  if (
+    Number.isNaN(date.getTime()) ||
+    date.toISOString().slice(0, 10) !== workout_date ||
+    Number(workout_date.slice(0, 4)) < 1000
+  ) {
     return 'Invalid workout date';
   }
 
-  if (notes !== undefined && notes !== null &&
-      (typeof notes !== 'string' || notes.length > 500)) {
+  if (
+    notes !== undefined &&
+    notes !== null &&
+    (typeof notes !== 'string' || notes.length > 500)
+  ) {
     return 'Notes must be 500 characters or fewer';
   }
 
@@ -45,27 +53,36 @@ const validateWorkout = (body) => {
       return 'Invalid exercise set';
     }
 
-    if (!Number.isSafeInteger(set.exercise_id) ||
-        set.exercise_id <= 0) {
+    if (
+      !Number.isSafeInteger(set.exercise_id) ||
+      set.exercise_id <= 0
+    ) {
       return 'Exercise ID must be a positive integer';
     }
 
-    if (!Number.isSafeInteger(set.set_number) ||
-        set.set_number <= 0) {
+    if (
+      !Number.isSafeInteger(set.set_number) ||
+      set.set_number <= 0
+    ) {
       return 'Set number must be a positive integer';
     }
 
-    if (!Number.isSafeInteger(set.repetitions) ||
-        set.repetitions <= 0) {
+    if (
+      !Number.isSafeInteger(set.repetitions) ||
+      set.repetitions <= 0
+    ) {
       return 'Repetitions must be a positive integer';
     }
 
-    if (typeof set.weight_lb !== 'number' ||
-        !Number.isFinite(set.weight_lb) ||
-        set.weight_lb < 0 ||
-        set.weight_lb > 9999.99 ||
-        Math.round(set.weight_lb * 100) !== set.weight_lb * 100) {
-      return 'Weight must be between 0 and 9999.99 with at most two decimal places';
+    // Require workout weights in quarter-pound increments
+    if (
+      typeof set.weight_lb !== 'number' ||
+      !Number.isFinite(set.weight_lb) ||
+      set.weight_lb < 0 ||
+      set.weight_lb > 9999.75 ||
+      !Number.isInteger(set.weight_lb * 4)
+    ) {
+      return 'Weight must be between 0 and 9999.75 in 0.25 lb increments';
     }
   }
 
@@ -75,7 +92,6 @@ const validateWorkout = (body) => {
 // Create a new workout
 const addWorkout = async (req, res) => {
   try {
-    // Validate the submitted workout
     const validationError = validateWorkout(req.body);
 
     if (validationError) {
@@ -86,10 +102,8 @@ const addWorkout = async (req, res) => {
 
     const { workout_date, notes, sets } = req.body;
 
-    // Get the logged-in user's ID from the session
     const userId = req.session.userId;
 
-    // Save the workout and its sets
     const workout = await createWorkout(
       userId,
       workout_date,
@@ -103,7 +117,6 @@ const addWorkout = async (req, res) => {
     });
 
   } catch (error) {
-    // Reject exercise IDs that don't exist in MySQL
     if (error.code === 'ER_NO_REFERENCED_ROW_2') {
       return res.status(400).json({
         error: 'Invalid exercise ID'
@@ -121,9 +134,12 @@ const addWorkout = async (req, res) => {
 // Get all workouts for the logged-in user
 const listWorkouts = async (req, res) => {
   try {
-    const workouts = await getWorkoutsByUser(req.session.userId);
+    const workouts = await getWorkoutsByUser(
+      req.session.userId
+    );
 
     return res.status(200).json({ workouts });
+
   } catch (error) {
     console.error('List workouts error:', error);
 
@@ -156,6 +172,7 @@ const viewWorkout = async (req, res) => {
     }
 
     return res.status(200).json({ workout });
+
   } catch (error) {
     console.error('View workout error:', error);
 
@@ -348,14 +365,22 @@ const listPersonalRecords = async (req, res) => {
   }
 };
 
-
 // Check whether a workout achieved new personal records
 const getWorkoutPRs = async (req, res) => {
   try {
     const workoutId = Number(req.params.id);
     const userId = req.session.userId;
 
-    const result = await detectWorkoutPRs(workoutId, userId);
+    if (!Number.isSafeInteger(workoutId) || workoutId <= 0) {
+      return res.status(400).json({
+        error: 'Invalid workout ID'
+      });
+    }
+
+    const result = await detectWorkoutPRs(
+      workoutId,
+      userId
+    );
 
     if (!result) {
       return res.status(404).json({
