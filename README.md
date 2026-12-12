@@ -1,6 +1,6 @@
 # ShredTracker Backend
 
-Benjamin Escobar | SWDV 691 Capstone
+Benjamin Escobar | SWDV 691 Capstone | Maryville University
 
 ## Project Overview
 
@@ -27,6 +27,24 @@ configuration, business logic, and production deployment.
 - JawsDB MySQL
 - Git and GitHub
 
+## Application Architecture
+
+The backend follows a layered MVC-style architecture
+that separates routing, controllers, business logic,
+authentication middleware, and database access.
+
+- Routes define REST API endpoints.
+- Controllers process requests, validate inputs, and return responses.
+- Services implement business logic and database operations.
+- Middleware protects authenticated endpoints.
+- MySQL stores relational application data.
+- The WorkoutService class demonstrates object-oriented
+  programming through encapsulation, reusable methods,
+  and shared transaction management.
+
+The React frontend communicates with the backend through
+REST API requests rather than accessing the database directly.
+
 ## Implemented Features
 
 - User registration, login, and logout
@@ -34,9 +52,13 @@ configuration, business logic, and production deployment.
 - User-specific data access and authentication
 - Workout creation, retrieval, editing, and deletion
 - Exercise and workout set management
+- Support for multiple exercises and sets per workout
+- Quarter-pound workout weight validation
 - Workout volume calculations
-- Previous workout comparisons
+- Exercise-specific previous workout comparisons
+- Overall workout volume comparisons
 - Personal strength records
+- First-session performance baselines
 - Body-weight tracking
 - Weight-loss goal management
 - Automatic starting weight synchronization
@@ -44,6 +66,7 @@ configuration, business logic, and production deployment.
 - Weight-loss and weight-gain calculations
 - Dashboard summaries and progress calculations
 - Input validation and API error handling
+- Database transaction management
 
 ## Business Logic
 
@@ -53,27 +76,98 @@ Workout volume is calculated by multiplying the weight
 by the number of repetitions for each set and adding
 the results together.
 
+Volume = Sum of (Weight x Repetitions)
+
+Volume is calculated for individual exercises and
+the entire workout.
+
 ### Workout Comparisons
 
-Workout volume is compared with previous sessions to
-calculate absolute and percentage changes.
+Individual exercise volume is compared with the most
+recent earlier workout containing that same exercise.
+
+Absolute Change = Current Volume - Previous Volume
+
+Percentage Change = (Absolute Change / Previous Volume) x 100
+
+Each exercise is compared independently, allowing
+exercises within the same workout to reference different
+previous sessions.
+
+The overall workout comparison uses the most recent
+earlier workout containing at least one matching exercise.
+
+When no previous session exists, the current session
+establishes a performance baseline.
+
+Percentage change is not calculated when the previous
+volume is zero.
 
 ### Personal Records
 
 The application identifies the highest recorded weight
 for each exercise.
 
+A new personal record is achieved only when the current
+highest weight exceeds all earlier recorded weights
+for that exercise.
+
+The first recorded session establishes a baseline.
+Matching an existing record does not establish a new record.
+
+Performance calculations reflect workout additions,
+modifications, and deletions.
+
+### Workout Weight Validation
+
+Workout weights must be between 0 and 9999.75 pounds
+and must use 0.25-pound increments.
+
+Repetitions, exercise identifiers, and set numbers
+must be positive integers.
+
+Workout dates and notes are also validated before
+database operations are performed.
+
 ### Weight-Loss Progress
 
 Weight loss is calculated using the starting weight
 and the current weight.
 
-Goal completion is calculated as the weight lost divided
-by the total desired weight loss, multiplied by 100.
+Weight Lost = Starting Weight - Current Weight
+
+Weight Remaining = Max(0, Current Weight - Target Weight)
+
+Goal Progress = (Weight Lost / Total Desired Weight Loss) x 100
+
+Goal completion is limited to a range of 0% to 100%.
 
 Starting weight records are automatically synchronized
 with the saved weight-loss goal and protected from
 direct modification or deletion.
+
+## Database Design
+
+The application uses a relational MySQL database.
+
+The primary MVP tables are:
+
+- User
+- Exercise
+- Workout
+- WorkoutSet
+- WeightEntry
+- WeightGoal
+
+Primary keys and foreign keys establish relationships
+between users, workouts, exercises, workout sets,
+weight readings, and weight-loss goals.
+
+The database also includes tables intended for future
+saved workout routine functionality.
+
+Session data is stored in MySQL to support persistent
+authentication.
 
 ## API Endpoints
 
@@ -103,6 +197,22 @@ direct modification or deletion.
 | PUT | /api/weights/goal | Create or update weight-loss goal |
 | GET | /api/weights/progress | Retrieve goal progress |
 | GET | /api/dashboard | Retrieve dashboard summaries |
+
+## Security
+
+- Password hashing using bcrypt
+- Session-based authentication
+- HTTP-only session cookies
+- Secure session cookies in production
+- Authentication middleware
+- User-specific database queries
+- Parameterized SQL queries
+- Server-side input validation
+- Environment-based credential management
+- TLS-encrypted production database connections
+
+Users are restricted from viewing, modifying, or deleting
+workouts belonging to other accounts.
 
 ## Local Development
 
@@ -146,6 +256,28 @@ The local API is available at:
 
 http://localhost:3000
 
+## Testing and Validation
+
+Manual API and application testing was performed throughout
+development.
+
+The final local API validation included:
+
+- Unauthenticated access rejection
+- Successful authenticated login
+- Invalid workout weight rejection
+- Invalid workout identifier rejection
+- Valid quarter-pound workout creation
+- Authentication using a second user account
+- Cross-user workout read protection
+- Cross-user workout modification protection
+- Cross-user workout deletion protection
+- Successful workout deletion by the owner
+
+All 10 final API validation test groups passed.
+
+All 12 final local application regression checks also passed.
+
 ## Production Deployment
 
 The application is deployed on Heroku using a hosted
@@ -163,6 +295,14 @@ data is stored in MySQL.
 The design folder contains the database and service
 layer design documents.
 
+## Project Management
+
+GitHub Issues and GitHub Projects were used to manage
+development tasks, sprint planning, acceptance criteria,
+and project progress.
+
+Git was used for source control throughout development.
+
 ## Related Repository
 
 Frontend:
@@ -172,16 +312,6 @@ https://github.com/benjaminescobar1/shredtracker-frontend
 
 - Saved workout routines
 - Additional fitness analytics
+- Light and dark theme selection
 - Frontend bundle optimization
-
-## Project Status
-
-MVP implemented and successfully deployed to Heroku.
-Final production testing and project documentation
-are in progress.
-
-## Author
-
-Benjamin Escobar
-
-Maryville University
+- Automated regression testing
