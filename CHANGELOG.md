@@ -34,3 +34,27 @@
 - Coordinate backend and frontend deployment.
 - Back up the production database before migration.
 - Do not execute schema.sql against the existing production database.
+
+### Added
+- Protected password change endpoint (PATCH /api/users/me/password).
+- Current password verification.
+- New password validation and confirmation.
+
+### Security
+- Password hashing using bcrypt with 12 salt rounds.
+- Prevention of current password reuse.
+- Transaction-based password updates and session invalidation.
+- Conditional password updates to prevent concurrent overwrites.
+- Automatic logout following successful password changes.
+- Preservation of other users' active sessions.
+
+### Verified
+- Change Password API: 17/17 tests passed.
+- Original password rejected after successful password change.
+- New password authentication verified.
+- Multiple existing user sessions invalidated.
+- Unrelated user sessions remained active.
+
+### Pending Security Improvements
+- Authentication and password change rate limiting.
+- Protection against concurrent session recreation.

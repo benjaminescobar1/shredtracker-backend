@@ -5,13 +5,17 @@ const requireAuth = require('../middleware/requireAuth');
 
 const {
   registerUser,
-  updateAccount
+  updateAccount,
+  updatePassword
 } = require('../controllers/userController');
 
 // Register a new user
 router.post('/', registerUser);
 
-// Update the authenticated user's account
+// Update account information
 router.patch('/me', requireAuth, updateAccount);
+
+// Change account password
+router.patch('/me/password', requireAuth, updatePassword);
 
 module.exports = router;
