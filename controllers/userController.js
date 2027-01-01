@@ -1,7 +1,8 @@
 
 const {
   createUser,
-  updateUser
+  updateUser,
+  changePassword
 } = require('../services/userService');
 
 // Register a new user
@@ -9,7 +10,6 @@ const registerUser = async (req, res) => {
   try {
     const { name, username, email, password } = req.body || {};
 
-    // Validate required fields
     if (
       typeof name !== 'string' ||
       typeof username !== 'string' ||
@@ -25,19 +25,16 @@ const registerUser = async (req, res) => {
       });
     }
 
-    // Normalize account information
     const normalizedName = name.trim();
     const normalizedUsername = username.trim().toLowerCase();
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Validate username format
     if (!/^[a-z0-9_]{3,30}$/.test(normalizedUsername)) {
       return res.status(400).json({
         error: 'Username must contain 3-30 letters, numbers, or underscores'
       });
     }
 
-    // Validate input lengths
     if (
       normalizedName.length > 100 ||
       normalizedEmail.length > 255 ||
@@ -49,14 +46,12 @@ const registerUser = async (req, res) => {
       });
     }
 
-    // Validate email format
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(400).json({
         error: 'Invalid email format'
       });
     }
 
-    // Create the user in MySQL
     const user = await createUser(
       normalizedName,
       normalizedUsername,
@@ -70,7 +65,6 @@ const registerUser = async (req, res) => {
     });
 
   } catch (error) {
-    // Handle duplicate account information
     if (error.code === 'ER_DUP_ENTRY') {
       if (error.sqlMessage?.includes('uq_user_username')) {
         return res.status(409).json({
@@ -100,20 +94,18 @@ const registerUser = async (req, res) => {
   }
 };
 
-// Update the authenticated user's account
+// Update authenticated account
 const updateAccount = async (req, res) => {
   try {
     const userId = req.session?.userId;
     const { name, username } = req.body || {};
 
-    // Verify authentication
     if (!userId) {
       return res.status(401).json({
         error: 'Authentication required'
       });
     }
 
-    // Validate required fields
     if (
       typeof name !== 'string' ||
       typeof username !== 'string' ||
@@ -125,25 +117,21 @@ const updateAccount = async (req, res) => {
       });
     }
 
-    // Normalize account information
     const normalizedName = name.trim();
     const normalizedUsername = username.trim().toLowerCase();
 
-    // Validate name length
     if (normalizedName.length > 100) {
       return res.status(400).json({
         error: 'Name cannot exceed 100 characters'
       });
     }
 
-    // Validate username format
     if (!/^[a-z0-9_]{3,30}$/.test(normalizedUsername)) {
       return res.status(400).json({
         error: 'Username must contain 3-30 letters, numbers, or underscores'
       });
     }
 
-    // Update the authenticated user's account
     const user = await updateUser(
       userId,
       normalizedName,
@@ -176,7 +164,115 @@ const updateAccount = async (req, res) => {
   }
 };
 
+// Change authenticated user's password
+const updatePassword = async (req, res) => {
+  try {
+    const userId = req.session?.userId;
+
+    const {
+      currentPassword,
+      newPassword,
+      confirmPassword
+    } = req.body || {};
+
+    if (!userId) {
+      return res.status(401).json({
+        error: 'Authentication required'
+      });
+    }
+
+    if (
+      typeof currentPassword !== 'string' ||
+      typeof newPassword !== 'string' ||
+      typeof confirmPassword !== 'string' ||
+      !currentPassword ||
+      !newPassword ||
+      !confirmPassword
+    ) {
+      return res.status(400).json({
+        error: 'All password fields are required'
+      });
+    }
+
+    if (
+      newPassword.length < 8 ||
+      Buffer.byteLength(newPassword, 'utf8') > 72
+    ) {
+      return res.status(400).json({
+        error: 'New password must be at least 8 characters and no more than 72 bytes'
+      });
+    }
+
+    if (newPassword !== confirmPassword) {
+      return res.status(400).json({
+        error: 'New passwords do not match'
+      });
+    }
+
+    const result = await changePassword(
+      userId,
+      currentPassword,
+      newPassword
+    );
+
+    if (!result.success) {
+      switch (result.reason) {
+        case 'USER_NOT_FOUND':
+          return res.status(404).json({
+            error: 'User account not found'
+          });
+
+        case 'INVALID_PASSWORD':
+          return res.status(403).json({
+            error: 'Current password is incorrect'
+          });
+
+        case 'SAME_PASSWORD':
+          return res.status(400).json({
+            error: 'New password must be different from your current password'
+          });
+
+        case 'PASSWORD_CHANGED':
+          return res.status(409).json({
+            error: 'Password was recently changed. Please log in again.'
+          });
+
+        default:
+          return res.status(500).json({
+            error: 'Unable to change password'
+          });
+      }
+    }
+
+    // Destroy the current request's session
+    req.session.destroy((error) => {
+      if (error) {
+        console.error('Session destruction failed after password change');
+      }
+
+      res.clearCookie('shredtracker.sid', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax'
+      });
+
+      return res.status(200).json({
+        message: 'Password changed successfully. Please log in again.',
+        requiresLogin: true
+      });
+    });
+
+  } catch (error) {
+    console.error('Password change operation failed');
+
+    return res.status(500).json({
+      error: 'Failed to change password'
+    });
+  }
+};
+
 module.exports = {
   registerUser,
-  updateAccount
+  updateAccount,
+  updatePassword
 };

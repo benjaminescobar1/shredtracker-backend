@@ -20,7 +20,7 @@ const createUser = async (name, username, email, password) => {
   };
 };
 
-// Update an existing user's account information
+// Update account information
 const updateUser = async (userId, name, username) => {
   await db.query(
     `UPDATE User
@@ -29,7 +29,6 @@ const updateUser = async (userId, name, username) => {
     [name, username, userId]
   );
 
-  // Retrieve updated account information
   const [rows] = await db.query(
     `SELECT user_id, name, username, email
      FROM User
@@ -40,7 +39,94 @@ const updateUser = async (userId, name, username) => {
   return rows[0] || null;
 };
 
+// Change the authenticated user's password
+const changePassword = async (
+  userId,
+  currentPassword,
+  newPassword
+) => {
+  const [rows] = await db.query(
+    `SELECT password_hash
+     FROM User
+     WHERE user_id = ?`,
+    [userId]
+  );
+
+  if (rows.length === 0) {
+    return { success: false, reason: 'USER_NOT_FOUND' };
+  }
+
+  const currentHash = rows[0].password_hash;
+
+  const passwordMatches = currentHash
+    ? await bcrypt.compare(currentPassword, currentHash)
+    : false;
+
+  if (!passwordMatches) {
+    return { success: false, reason: 'INVALID_PASSWORD' };
+  }
+
+  const samePassword = await bcrypt.compare(
+    newPassword,
+    currentHash
+  );
+
+  if (samePassword) {
+    return { success: false, reason: 'SAME_PASSWORD' };
+  }
+
+  const newPasswordHash = await bcrypt.hash(newPassword, 12);
+
+  const connection = await db.getConnection();
+
+  try {
+    await connection.beginTransaction();
+
+    const [result] = await connection.query(
+      `UPDATE User
+       SET password_hash = ?
+       WHERE user_id = ?
+       AND password_hash = ?`,
+      [newPasswordHash, userId, currentHash]
+    );
+
+    if (result.affectedRows !== 1) {
+      await connection.rollback();
+
+      return {
+        success: false,
+        reason: 'PASSWORD_CHANGED'
+      };
+    }
+
+    // Invalidate sessions belonging to this user only
+    await connection.query(
+      `DELETE FROM sessions
+       WHERE CASE
+         WHEN JSON_VALID(data)
+         THEN JSON_UNQUOTE(
+           JSON_EXTRACT(data, '$.userId')
+         )
+         ELSE NULL
+       END = ?`,
+      [String(userId)]
+    );
+
+    await connection.commit();
+
+    return { success: true };
+
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+
+  } finally {
+    connection.release();
+  }
+};
+
 module.exports = {
   createUser,
-  updateUser
+  updateUser,
+  changePassword
 };
