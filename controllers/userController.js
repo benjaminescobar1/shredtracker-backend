@@ -1,37 +1,56 @@
-const { createUser } = require('../services/userService');
 
+const {
+  createUser,
+  updateUser
+} = require('../services/userService');
+
+// Register a new user
 const registerUser = async (req, res) => {
   try {
-    const { name, email, password } = req.body;
+    const { name, username, email, password } = req.body || {};
 
     // Validate required fields
     if (
       typeof name !== 'string' ||
+      typeof username !== 'string' ||
       typeof email !== 'string' ||
       typeof password !== 'string' ||
       !name.trim() ||
+      !username.trim() ||
       !email.trim() ||
       !password
     ) {
       return res.status(400).json({
-        error: 'Name, email, and password are required'
+        error: 'Name, username, email, and password are required'
+      });
+    }
+
+    // Normalize account information
+    const normalizedName = name.trim();
+    const normalizedUsername = username.trim().toLowerCase();
+    const normalizedEmail = email.trim().toLowerCase();
+
+    // Validate username format
+    if (!/^[a-z0-9_]{3,30}$/.test(normalizedUsername)) {
+      return res.status(400).json({
+        error: 'Username must contain 3-30 letters, numbers, or underscores'
       });
     }
 
     // Validate input lengths
     if (
-      name.length > 100 ||
-      email.length > 255 ||
+      normalizedName.length > 100 ||
+      normalizedEmail.length > 255 ||
       password.length < 8 ||
-      password.length > 72
+      Buffer.byteLength(password, 'utf8') > 72
     ) {
       return res.status(400).json({
         error: 'Invalid name, email, or password length'
       });
     }
 
-    // Basic email format validation
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    // Validate email format
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return res.status(400).json({
         error: 'Invalid email format'
       });
@@ -39,8 +58,9 @@ const registerUser = async (req, res) => {
 
     // Create the user in MySQL
     const user = await createUser(
-      name.trim(),
-      email.trim().toLowerCase(),
+      normalizedName,
+      normalizedUsername,
+      normalizedEmail,
       password
     );
 
@@ -50,10 +70,25 @@ const registerUser = async (req, res) => {
     });
 
   } catch (error) {
-    // Duplicate email address
+    // Handle duplicate account information
     if (error.code === 'ER_DUP_ENTRY') {
+      if (error.sqlMessage?.includes('uq_user_username')) {
+        return res.status(409).json({
+          error: 'Username is already taken'
+        });
+      }
+
+      if (
+        error.sqlMessage?.includes("'email'") ||
+        error.sqlMessage?.includes(".email'")
+      ) {
+        return res.status(409).json({
+          error: 'Email is already registered'
+        });
+      }
+
       return res.status(409).json({
-        error: 'Email is already registered'
+        error: 'Username or email is already registered'
       });
     }
 
@@ -65,4 +100,83 @@ const registerUser = async (req, res) => {
   }
 };
 
-module.exports = { registerUser };
+// Update the authenticated user's account
+const updateAccount = async (req, res) => {
+  try {
+    const userId = req.session?.userId;
+    const { name, username } = req.body || {};
+
+    // Verify authentication
+    if (!userId) {
+      return res.status(401).json({
+        error: 'Authentication required'
+      });
+    }
+
+    // Validate required fields
+    if (
+      typeof name !== 'string' ||
+      typeof username !== 'string' ||
+      !name.trim() ||
+      !username.trim()
+    ) {
+      return res.status(400).json({
+        error: 'Name and username are required'
+      });
+    }
+
+    // Normalize account information
+    const normalizedName = name.trim();
+    const normalizedUsername = username.trim().toLowerCase();
+
+    // Validate name length
+    if (normalizedName.length > 100) {
+      return res.status(400).json({
+        error: 'Name cannot exceed 100 characters'
+      });
+    }
+
+    // Validate username format
+    if (!/^[a-z0-9_]{3,30}$/.test(normalizedUsername)) {
+      return res.status(400).json({
+        error: 'Username must contain 3-30 letters, numbers, or underscores'
+      });
+    }
+
+    // Update the authenticated user's account
+    const user = await updateUser(
+      userId,
+      normalizedName,
+      normalizedUsername
+    );
+
+    if (!user) {
+      return res.status(404).json({
+        error: 'User account not found'
+      });
+    }
+
+    return res.status(200).json({
+      message: 'Account updated successfully',
+      user
+    });
+
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') {
+      return res.status(409).json({
+        error: 'Username is already taken'
+      });
+    }
+
+    console.error('Account update error:', error);
+
+    return res.status(500).json({
+      error: 'Failed to update account'
+    });
+  }
+};
+
+module.exports = {
+  registerUser,
+  updateAccount
+};

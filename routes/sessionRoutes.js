@@ -3,22 +3,34 @@ const router = express.Router();
 const requireAuth = require('../middleware/requireAuth');
 
 const { loginUser } = require('../controllers/sessionController');
+const { getAuthenticatedUser } = require('../services/sessionService');
 
 // Login endpoint
 router.post('/', loginUser);
 
-// Check whether a user is logged in
-router.get('/', (req, res) => {
-  if (!req.session.userId) {
-    return res.status(401).json({
-      error: 'Not authenticated'
+// Retrieve the currently authenticated user
+router.get('/', requireAuth, async (req, res) => {
+  try {
+    const user = await getAuthenticatedUser(req.session.userId);
+
+    if (!user) {
+      return res.status(401).json({
+        error: 'Not authenticated'
+      });
+    }
+
+    return res.status(200).json({
+      message: 'Session is active',
+      ...user
+    });
+
+  } catch (error) {
+    console.error('Session retrieval error:', error);
+
+    return res.status(500).json({
+      error: 'Failed to retrieve session'
     });
   }
-
-  return res.status(200).json({
-    message: 'Session is active',
-    user_id: req.session.userId
-  });
 });
 
 // Log out the current user
